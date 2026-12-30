@@ -1,0 +1,245 @@
+diff --git a/src/shop.c b/src/shop.c
+index 50e3e1d..940f737 100644
+--- a/src/shop.c
++++ b/src/shop.c
+@@ -41,6 +41,9 @@
+ #include "constants/metatile_behaviors.h"
+ #include "constants/rgb.h"
+ #include "constants/songs.h"
++#ifdef PLATFORM_3DS
++#include "3ds_game_views.h"
++#endif
+ 
+ #define TAG_SCROLL_ARROW   2100
+ #define TAG_ITEM_ICON_BASE 2110
+@@ -168,8 +171,15 @@
+ };
+ static void CtrShop_ListTouch(u8 listTaskId, s32 *itemId);
+ static u8 CtrShop_QuantityTouch(s16 *count, u16 max);
++static void CtrShop_TapRow(u8 listTaskId, s32 *itemId);
++static void CtrShop_DragList(u8 listTaskId);
+ bool8 CtrMenu_TakeAck(void);
+ #define SHOP_ACK(keys) (JOY_NEW(keys) || CtrMenu_TakeAck())
++/* The bottom screen's own BUY screen (CtrShop_GetView). */
++static EWRAM_DATA u8 sCtrShopMsg[CTR_VIEW_TEXT] = {0};
++static EWRAM_DATA bool8 sCtrShopYesNo = FALSE;
++static EWRAM_DATA u16 sCtrShopTapRow = 0;   /* the row tapped + 1 */
++static EWRAM_DATA s16 sCtrShopDrag = 0;     /* rows the finger has dragged */
+ #define SHOP_TOUCHED(what) (ctrTouch == CTR_QUANTITY_##what)
+ #else
+ #define SHOP_ACK(keys) JOY_NEW(keys)
+@@ -384,8 +394,16 @@
+     SetStandardWindowBorderStyle(sMartInfo.windowId, FALSE);
+     PrintMenuTable(sMartInfo.windowId, numMenuItems, sMartInfo.menuActions);
+     InitMenuInUpperLeftCornerNormal(sMartInfo.windowId, numMenuItems, 0);
++#ifdef PLATFORM_3DS
++    CtrMenu_SetNoCancel();   // the menu's own last entry leaves: no CANCEL button beside it
++#endif
+     PutWindowTilemap(sMartInfo.windowId);
+     CopyWindowToVram(sMartInfo.windowId, COPYWIN_MAP);
++#ifdef PLATFORM_3DS
++    // Shown below as its own box: the game's window is not drawn even once.
++    if (CtrMenu_ShownBelow())
++        CtrMenu_HideOnTop();
++#endif
+ 
+     return CreateTask(Task_ShopMenu, 8);
+ }
+@@ -510,7 +528,12 @@
+ 
+ static void MapPostLoadHook_ReturnToShopMenu(void)
+ {
++#ifndef PLATFORM_3DS
+     FadeInFromBlack();
++#endif
++    // 3DS/Switch: the top screen held the world through the BUY screen's
++    // fade (CtrBottom_KeepWorld) and the field comes back as it is, with no
++    // fade-in from black: it showed as a black flash over the whole screen.
+     CreateTask(Task_ReturnToShopMenu, 8);
+ }
+ 
+@@ -606,6 +629,12 @@
+ {
+     u16 i;
+ 
++#ifdef PLATFORM_3DS
++    sCtrShopMsg[0] = EOS;
++    sCtrShopYesNo = FALSE;
++    sCtrShopTapRow = 0;
++    sCtrShopDrag = 0;
++#endif
+     sListMenuItems = Alloc((sMartInfo.itemCount + 1) * sizeof(*sListMenuItems));
+     sItemNames = Alloc((sMartInfo.itemCount + 1) * sizeof(*sItemNames));
+     for (i = 0; i < sMartInfo.itemCount; i++)
+@@ -811,6 +840,9 @@
+ 
+ static void BuyMenuDisplayMessage(u8 taskId, const u8 *text, TaskFunc callback)
+ {
++#ifdef PLATFORM_3DS
++    StringExpandPlaceholders(sCtrShopMsg, text);
++#endif
+     DisplayMessageAndContinueTask(taskId, WIN_MESSAGE, 10, 14, FONT_NORMAL, GetPlayerTextSpeedDelay(), text, callback);
+     ScheduleBgCopyTilemapToVram(0);
+ }
+@@ -1033,6 +1065,12 @@
+     {
+         s32 itemId = ListMenu_ProcessInput(tListTaskId);
+ #ifdef PLATFORM_3DS
++        if (itemId == LIST_NOTHING_CHOSEN && sCtrShopTapRow)
++            CtrShop_TapRow(tListTaskId, &itemId);
++        sCtrShopTapRow = 0;
++        if (itemId == LIST_NOTHING_CHOSEN && sCtrShopDrag)
++            CtrShop_DragList(tListTaskId);
++        sCtrShopDrag = 0;
+         if (itemId == LIST_NOTHING_CHOSEN)
+             CtrShop_ListTouch(tListTaskId, &itemId);
+ #endif
+@@ -1162,6 +1200,9 @@
+ 
+ static void BuyMenuConfirmPurchase(u8 taskId)
+ {
++#ifdef PLATFORM_3DS
++    sCtrShopYesNo = TRUE;
++#endif
+     CreateYesNoMenuWithCallbacks(taskId, &sShopBuyMenuYesNoWindowTemplates, 1, 0, 0, 1, 13, &sShopPurchaseYesNoFuncs);
+ }
+ 
+@@ -1169,6 +1210,9 @@
+ {
+     s16 *data = gTasks[taskId].data;
+ 
++#ifdef PLATFORM_3DS
++    sCtrShopYesNo = FALSE;
++#endif
+     PutWindowTilemap(WIN_ITEM_LIST);
+ 
+     if (sMartInfo.martType == MART_TYPE_NORMAL)
+@@ -1241,6 +1285,12 @@
+ {
+     s16 *data = gTasks[taskId].data;
+ 
++#ifdef PLATFORM_3DS
++    sCtrShopYesNo = FALSE;
++#endif
++#ifdef PLATFORM_3DS
++    sCtrShopMsg[0] = EOS;
++#endif
+     ClearDialogWindowAndFrameToTransparent(WIN_MESSAGE, FALSE);
+     BuyMenuPrintCursor(tListTaskId, COLORID_ITEM_LIST);
+     PutWindowTilemap(WIN_ITEM_LIST);
+@@ -1382,6 +1432,115 @@
+ void CtrListMenu_Select(u8 listTaskId, u16 row);
+ s16 CtrListMenu_Scroll(u8 listTaskId, s16 rows);
+ 
++void CtrShop_SelectRow(u16 index)
++{
++    sCtrShopTapRow = index + 1;
++}
++
++// The cursor walked to the tapped row by the list's own d-pad steps.
++static void CtrShop_TapRow(u8 listTaskId, s32 *itemId)
++{
++    u16 scroll, row, at, target = sCtrShopTapRow - 1, newKeys, repeated;
++
++    if (target > sMartInfo.itemCount)
++        return;
++    ListMenuGetScrollAndRow(listTaskId, &scroll, &row);
++    at = scroll + row;
++    if (at == target)
++    {
++        *itemId = sListMenuItems[target].id;
++        return;
++    }
++    newKeys = gMain.newKeys;
++    repeated = gMain.newAndRepeatedKeys;
++    gMain.newKeys = 0;
++    for (; at != target; at += at < target ? 1 : -1)
++    {
++        gMain.newAndRepeatedKeys = at < target ? DPAD_DOWN : DPAD_UP;
++        ListMenu_ProcessInput(listTaskId);
++    }
++    gMain.newKeys = newKeys;
++    gMain.newAndRepeatedKeys = repeated;
++}
++
++void CtrShop_ScrollRows(s16 rows)
++{
++    sCtrShopDrag += rows;
++}
++
++// The dragged rows, counted on the ten the bottom screen shows.
++static void CtrShop_DragList(u8 listTaskId)
++{
++    u16 scroll, row;
++    s16 max = sMartInfo.itemCount + 1 - CTR_SHOP_ROWS, to;
++
++    if (max <= 0)
++        return;
++    ListMenuGetScrollAndRow(listTaskId, &scroll, &row);
++    to = ((s16)scroll > max ? max : (s16)scroll) + sCtrShopDrag;
++    if (to > max)
++        to = max;
++    if (to < 0)
++        to = 0;
++    if (to != scroll && CtrListMenu_Scroll(listTaskId, to - (s16)scroll))
++        PlaySE(SE_SELECT);
++}
++
++bool8 CtrShop_GetView(struct CtrShopView *view)
++{
++    u8 taskId;
++    u16 scroll, row, at, total, i;
++
++    memset(view, 0, sizeof(*view));
++    if (!CtrShop_IsOpen() || sMartInfo.martType != MART_TYPE_NORMAL)
++        return FALSE;
++    total = sMartInfo.itemCount + 1;
++    scroll = sShopData->scrollOffset;
++    row = sShopData->selectedRow;
++    at = scroll + row;
++    if (at >= total)
++        return FALSE;
++    if (total <= CTR_SHOP_ROWS)
++        scroll = 0;
++    else if (scroll > total - CTR_SHOP_ROWS)
++        scroll = total - CTR_SHOP_ROWS;
++    view->scroll = scroll;
++    view->total = total;
++    view->numRows = total < CTR_SHOP_ROWS ? total : CTR_SHOP_ROWS;
++    view->cursor = at - scroll;
++    for (i = 0; i < view->numRows; i++)
++    {
++        u16 index = scroll + i;
++
++        StringCopy(view->names[i], sItemNames[index]);
++        if (index < sMartInfo.itemCount)
++        {
++            view->items[i] = sMartInfo.itemList[index];
++            view->prices[i] = GetItemPrice(view->items[i]) >> IsPokeNewsActive(POKENEWS_SLATEPORT);
++        }
++    }
++    view->item = at < sMartInfo.itemCount ? sMartInfo.itemList[at] : ITEM_NONE;
++    view->owned = view->item != ITEM_NONE ? CountTotalItemQuantityInBag(view->item) : 0;
++    view->money = GetMoney(&gSaveBlock1Ptr->money);
++    StringCopy(view->desc, view->item != ITEM_NONE ? GetItemDescription(view->item) : gText_QuitShopping);
++    StringCopy(view->msg, sCtrShopMsg);
++
++    taskId = FindTaskIdByFunc(Task_BuyHowManyDialogueHandleInput);
++    if (taskId != TASK_NONE)
++    {
++        view->state = CTR_SHOP_VIEW_QUANTITY;
++        view->count = gTasks[taskId].data[1];
++        view->cost = sShopData->totalCost;
++    }
++    else if (FuncIsActiveTask(Task_BuyMenu) || FuncIsActiveTask(Task_ExitBuyMenu) || sCtrShopMsg[0] == EOS)
++        view->state = CTR_SHOP_VIEW_LIST;
++    else if (sCtrShopYesNo)
++        view->state = CTR_SHOP_VIEW_YESNO;
++    else
++        view->state = CTR_SHOP_VIEW_MESSAGE;
++    return TRUE;
++}
++
+ bool8 CtrShop_IsOpen(void)
+ {
+     return sShopData != NULL && gMain.callback2 == CB2_BuyMenu;

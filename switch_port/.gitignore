@@ -1,0 +1,16 @@
+build/
+dist/
+tools/elfbin/
+*.nro
+*.nacp
+*.elf
+*.map
+*.o
+*.d
+*.lst
+
+# per-language build outputs, logs, ROMs and anything made from them
+dist-*/
+*.zip
+*.gba
+build-from-rom.log

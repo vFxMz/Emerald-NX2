@@ -1,0 +1,362 @@
+/* Part of 3ds_bottom_ui.c: what the battle's controllers ask of the bottom screen and take from it. */
+
+/* ------------------------------------------------------------------------ */
+/* The battle menus                                                         */
+/* ------------------------------------------------------------------------ */
+
+/*
+ * The action, move and target menus are the bottom screen's: the controllers
+ * do not draw theirs (the top keeps its message box) and read their keys
+ * through these, which move the game's cursor in the bottom screen's order
+ * and turn a tap into the key that confirms it. What each choice does stays
+ * the controller's own code.
+ */
+bool8 CtrBattleMenu_Active(void)
+{
+    /* Link battles too (local wireless): the player's choices go through the
+     * same controller. Drawn on the top screen, the menu ran into the wide
+     * text box. Not for a recorded battle played back: nobody chooses. */
+    /* The single-screen port uses the GBA menu unless BATTLE MENU is NEW.
+     * SW2 OPTIMIZED (2) keeps the GBA's action, move and target menus on the
+     * top screen too; only the party and the bag opened from them are the
+     * panel's (CtrBattleMenu_Panels). */
+    return sRes.ready && !(gBattleTypeFlags & BATTLE_TYPE_RECORDED)
+        && (CtrSettings_BattleMenu() == 1 || !CtrVideo_SingleScreen());
+}
+
+/* The party menu, the bag and the summary opened in a battle are the bottom
+ * screen's panels: with NEW, and with SW2 OPTIMIZED whose choices are the GBA's. */
+int CtrBattleMenu_Panels(void)
+{
+    return CtrBattleMenu_Active()
+        || (sRes.ready && !(gBattleTypeFlags & BATTLE_TYPE_RECORDED) && CtrSettings_BattleMenu() == 2);
+}
+
+/* MENU STYLE fullscreen: the panel takes the screen's whole height
+ * (android_video.c AndroidVideo_PanelRect). Not the NEW battle menu, which
+ * is chosen with the battle in sight. */
+int CtrBattleMenu_PanelFull(void)
+{
+    /* The market drawn here is the whole screen whatever the menu style. */
+    if (sShown.native == NATIVE_SHOP || sShown.native == NATIVE_STORAGE)
+        return 1;
+    return CtrExtras_Get("menu_style") == 1 && !(gMain.inBattle && CtrBattleMenu_Active());
+}
+
+/*
+ * SW2 OPTIMIZED (BATTLE MENU 2): the GBA's own action menu (the game draws and
+ * reads it as ever), shown by the video in the wide message box: the prompt in
+ * the message window on the left, the menu's window (with its cursor) at the
+ * far right; the move menu with its names on the left and the PP and type
+ * on the right (video/boxtext.inc). The game says which menu is up.
+ */
+bool8 CtrBattleMenu_Hybrid(void)
+{
+    return sRes.ready && !(gBattleTypeFlags & BATTLE_TYPE_RECORDED)
+        && CtrVideo_SingleScreen() && CtrSettings_BattleMenu() == 2;
+}
+
+/* 0 none, 1 the action menu is up, 2 the move menu. */
+static u8 sActionMenuUp;
+
+void CtrBattleMenu_ActionMenuUp(u8 kind)
+{
+    sActionMenuUp = kind;
+}
+
+int CtrBattleMenu_ActionMenuShown(void)
+{
+    return sActionMenuUp;
+}
+
+void CtrBattleMenu_Begin(void)
+{
+    sBattleTap = HIT_NONE;
+    sMoveCancel = FALSE;
+    sQuickBallTap = FALSE;
+    sQuickBallFocus = FALSE;
+}
+
+/* The ball button once per tap, or SELECT once per press in the action menu:
+ * the action handler throws the ball.  Outside battle SELECT remains the
+ * game's registered-item button. */
+bool8 CtrBattleMenu_TakeQuickBall(void)
+{
+    bool8 tapped = sQuickBallTap || (CtrInput_Get()->physicalDown & CTR_KEY_SELECT) != 0;
+
+    sQuickBallTap = FALSE;
+    return tapped;
+}
+
+/* "What will X do?", in the message box: the one thing left on top. */
+void CtrBattleMenu_ShowPrompt(void)
+{
+    /* The printer reads it while it prints: a copy of its own. */
+    static u8 prompt[64];
+    int i;
+
+    for (i = 0; i < (int)sizeof(prompt) - 1 && gDisplayedStringBattle[i] != EOS; ++i)
+        prompt[i] = gDisplayedStringBattle[i];
+    prompt[i] = EOS;
+    BattlePutTextOnWindow(prompt, B_WIN_MSG);
+}
+
+/* Wally's controller picks by itself: the menu is shown, a tap is dropped. */
+static void ShowBattleAsk(u8 kind)
+{
+    sBattleTap = HIT_NONE;
+    sQuickBallFocus = FALSE;
+    sAsk.kind = kind;
+    sAsk.battler = gActiveBattler;
+}
+
+void CtrBattleMenu_ShowAction(void)
+{
+    ShowBattleAsk(ASK_ACTION);
+}
+
+void CtrBattleMenu_ShowMove(void)
+{
+    ShowBattleAsk(ASK_MOVE);
+}
+
+static u8 TakeBattleTap(u8 kind)
+{
+    u8 tap = sBattleTap;
+
+    sBattleTap = HIT_NONE;
+    sAsk.kind = kind;
+    sAsk.battler = gActiveBattler;
+    return tap;
+}
+
+void CtrBattleMenu_ActionInput(u8 *cursor, bool8 safari)
+{
+    u8 tap = TakeBattleTap(ASK_ACTION), next = *cursor;
+    u16 dpad = gMain.newKeys & DPAD_ANY;
+
+    /* The Pokémon's idle animations while nothing is chosen
+     * (3ds_battle_taunt.c); a tap counts as a choice being made. */
+    if (tap == HIT_NONE && !safari) CtrBattleTaunt_Waiting();
+    /* FIGHT on top; BAG, POKéMON and RUN in a row under it. The ball
+     * button, right of FIGHT and over RUN, is reached from both. */
+    bool8 ball = !safari && CtrBattle_QuickBallItem() != ITEM_NONE;
+
+    gMain.newKeys &= ~DPAD_ANY;
+    /* B is the quick way to RUN: it puts the cursor there, and pressed
+     * again on RUN it confirms the flee.  It never closes this panel (X
+     * does).  In a double battle the game's own B would cancel the
+     * partner, so it is taken here. */
+    if (gMain.newKeys & B_BUTTON)
+    {
+        gMain.newKeys &= ~B_BUTTON;
+        if (sQuickBallFocus || *cursor != 3)
+        {
+            sQuickBallFocus = FALSE;
+            if (*cursor != 3)
+                *cursor = 3;
+            PlaySE(SE_SELECT);
+        }
+        else
+        {
+            gMain.newKeys |= A_BUTTON;
+        }
+        dpad = 0;
+    }
+    if (!ball)
+        sQuickBallFocus = FALSE;
+    if (sQuickBallFocus)
+    {
+        if (dpad & (DPAD_LEFT | DPAD_DOWN))
+        {
+            sQuickBallFocus = FALSE;
+            next = (dpad & DPAD_LEFT) ? 0 : 3;
+            PlaySE(SE_SELECT);
+            *cursor = next;
+        }
+        else if (dpad & DPAD_RIGHT)
+        {
+            if (CtrBattle_QuickBallCycle(1))
+                PlaySE(SE_SELECT);
+        }
+        else if (gMain.newKeys & A_BUTTON)
+        {
+            gMain.newKeys &= ~A_BUTTON;
+            sQuickBallTap = TRUE;
+        }
+        dpad = 0;
+    }
+    else if (ball && (((dpad & DPAD_RIGHT) && next == 0) || ((dpad & DPAD_UP) && next == 3)))
+    {
+        sQuickBallFocus = TRUE;
+        PlaySE(SE_SELECT);
+        dpad = 0;
+    }
+    if (dpad & DPAD_UP)
+        next = 0;
+    else if ((dpad & DPAD_DOWN) && next == 0)
+        next = 2;
+    else if ((dpad & DPAD_LEFT) && next > 1)
+        --next;
+    else if ((dpad & DPAD_RIGHT) && next != 0 && next < 3)
+        ++next;
+    if (next != *cursor)
+    {
+        PlaySE(SE_SELECT);
+        *cursor = next;
+    }
+    if (tap == HIT_QUICK_BALL && !safari)
+        sQuickBallTap = TRUE;
+    else if (tap == HIT_QUICK_BALL_PREV || tap == HIT_QUICK_BALL_NEXT)
+    {
+        if (CtrBattle_QuickBallCycle(tap == HIT_QUICK_BALL_PREV ? -1 : 1))
+            PlaySE(SE_SELECT);
+        sQuickBallFocus = TRUE;
+    }
+    if (tap >= HIT_ACTION && tap < HIT_ACTION + 4)
+    {
+        sQuickBallFocus = FALSE;
+        *cursor = tap - HIT_ACTION;
+        gMain.newKeys |= A_BUTTON;
+    }
+    /* BAG and POKéMON open menus that run hidden. */
+    if ((gMain.newKeys & A_BUTTON) && !safari && (*cursor == 1 || *cursor == 2))
+        BeginSession(TRUE);
+}
+
+void CtrBattleMenu_MoveInput(u8 *cursor, const u16 *moves)
+{
+    u8 tap = TakeBattleTap(ASK_MOVE), next = *cursor, count = 0;
+    u16 dpad = gMain.newKeys & DPAD_ANY;
+    bool8 cancel = sMoveCancel;
+
+    for (int i = 0; i < MAX_MON_MOVES; ++i)
+        if (moves[i] != MOVE_NONE)
+            ++count;
+    /* The moves two by two, CANCEL under them. No reordering (SELECT). */
+    gMain.newKeys &= ~(DPAD_ANY | SELECT_BUTTON);
+    if (cancel)
+    {
+        if (dpad & DPAD_UP)
+            cancel = FALSE;
+    }
+    else if (dpad & DPAD_UP)
+    {
+        if (next & 2)
+            next ^= 2;
+    }
+    else if (dpad & DPAD_DOWN)
+    {
+        if (!(next & 2) && (next ^ 2) < count)
+            next ^= 2;
+        else
+            cancel = TRUE;
+    }
+    else if (dpad & DPAD_LEFT)
+    {
+        if (next & 1)
+            next ^= 1;
+    }
+    else if (dpad & DPAD_RIGHT)
+    {
+        if (!(next & 1) && (next ^ 1) < count)
+            next ^= 1;
+    }
+    if (next != *cursor || cancel != sMoveCancel)
+        PlaySE(SE_SELECT);
+    *cursor = next;
+    sMoveCancel = cancel;
+    if (tap >= HIT_MOVE && tap < HIT_MOVE + MAX_MON_MOVES && moves[tap - HIT_MOVE] != MOVE_NONE)
+    {
+        *cursor = tap - HIT_MOVE;
+        sMoveCancel = FALSE;
+        gMain.newKeys |= A_BUTTON;
+    }
+    else if (tap == HIT_CANCEL)
+        gMain.newKeys |= B_BUTTON;
+    /* A on CANCEL is B. */
+    if (sMoveCancel && (gMain.newKeys & A_BUTTON))
+        gMain.newKeys = (gMain.newKeys & ~A_BUTTON) | B_BUTTON;
+}
+
+/*
+ * The target plates two by two as the battle stands on the top screen: the
+ * opponents above (their right one is on the left), the player's side below.
+ */
+static const u8 sTargetPlatePos[MAX_BATTLERS_COUNT] = {
+    B_POSITION_OPPONENT_RIGHT, B_POSITION_OPPONENT_LEFT, B_POSITION_PLAYER_LEFT, B_POSITION_PLAYER_RIGHT,
+};
+
+static u8 TargetPlate(u8 battler)
+{
+    for (int i = 0; i < MAX_BATTLERS_COUNT; ++i)
+        if (sTargetPlatePos[i] == GetBattlerPosition(battler))
+            return i;
+    return 0;
+}
+
+/* HandleInputChooseTarget's test: someone there, and not the user itself
+ * unless its move may be aimed at the user. */
+static bool8 TargetLive(u8 battler, u8 user)
+{
+    u16 move;
+
+    if (battler >= gBattlersCount || (gAbsentBattlerFlags & (1u << battler)))
+        return FALSE;
+    if (GetBattlerSide(battler) == B_SIDE_OPPONENT || battler != user)
+        return TRUE;
+    move = GetMonData(&gPlayerParty[gBattlerPartyIndexes[user]], MON_DATA_MOVE1 + gMoveSelectionCursor[user]);
+    return (gBattleMoves[move].target & MOVE_TARGET_USER_OR_SELECTED) != 0;
+}
+
+/* The plate a press from plate moves to along axis (1 across, 2 up and
+ * down); up and down take the other column when the plate above is empty. */
+static u8 TargetStep(u8 plate, u8 axis, u8 user)
+{
+    u8 next = plate ^ axis;
+
+    if (TargetLive(GetBattlerAtPosition(sTargetPlatePos[next]), user))
+        return next;
+    next ^= 1;
+    if (axis == 2 && TargetLive(GetBattlerAtPosition(sTargetPlatePos[next]), user))
+        return next;
+    return plate;
+}
+
+/* What the game's left and right do to the cursor, straight to a battler. */
+static void SetTargetCursor(u8 battler)
+{
+    if (battler == gMultiUsePlayerCursor)
+        return;
+    PlaySE(SE_SELECT);
+    gSprites[gBattlerSpriteIds[gMultiUsePlayerCursor]].callback = SpriteCB_HideAsMoveTarget;
+    EndBounceEffect(gMultiUsePlayerCursor, BOUNCE_HEALTHBOX);
+    gMultiUsePlayerCursor = battler;
+    gSprites[gBattlerSpriteIds[battler]].callback = SpriteCB_ShowAsMoveTarget;
+}
+
+void CtrBattleMenu_TargetInput(void)
+{
+    u8 tap = TakeBattleTap(ASK_TARGET), user = gActiveBattler, plate = TargetPlate(gMultiUsePlayerCursor), next = plate;
+    u16 dpad = gMain.newKeys & DPAD_ANY;
+
+    gMain.newKeys &= ~DPAD_ANY;
+    if (dpad & (DPAD_UP | DPAD_DOWN))
+        next = TargetStep(plate, 2, user);
+    else if (dpad & (DPAD_LEFT | DPAD_RIGHT))
+        next = TargetStep(plate, 1, user);
+    if (next != plate)
+        SetTargetCursor(GetBattlerAtPosition(sTargetPlatePos[next]));
+    if (tap >= HIT_TARGET && tap < HIT_TARGET + MAX_BATTLERS_COUNT)
+    {
+        u8 battler = GetBattlerAtPosition(sTargetPlatePos[tap - HIT_TARGET]);
+
+        if (TargetLive(battler, user))
+        {
+            SetTargetCursor(battler);
+            gMain.newKeys |= A_BUTTON;
+        }
+    }
+    else if (tap == HIT_CANCEL)
+        gMain.newKeys |= B_BUTTON;
+}

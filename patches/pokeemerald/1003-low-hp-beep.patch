@@ -1,0 +1,154 @@
+diff --git a/include/battle_gfx_sfx_util.h b/include/battle_gfx_sfx_util.h
+index ba2afee..c3c0b2b 100644
+--- a/include/battle_gfx_sfx_util.h
++++ b/include/battle_gfx_sfx_util.h
+@@ -31,6 +31,7 @@ void TrySetBehindSubstituteSpriteBit(u8 battler, u16 move);
+ void ClearBehindSubstituteBit(u8 battler);
+ void HandleLowHpMusicChange(struct Pokemon *mon, u8 battler);
+ void BattleStopLowHpSound(void);
++void ResetLowHpWarning(u8 battler, struct Pokemon *mon);
+ u8 GetMonHPBarLevel(struct Pokemon *mon);
+ void HandleBattleLowHpMusicChange(void);
+ void SetBattlerSpriteAffineMode(u8 affineMode);
+diff --git a/include/sound.h b/include/sound.h
+index 131e499..dc27778 100644
+--- a/include/sound.h
++++ b/include/sound.h
+@@ -5,6 +5,7 @@
+ 
+ void InitMapMusic(void);
+ void MapMusicMain(void);
++void PlayLowHpBeep(void);
+ void ResetMapMusic(void);
+ u16 GetCurrentMapMusic(void);
+ void PlayNewMapMusic(u16 songNum);
+diff --git a/src/battle_controller_player.c b/src/battle_controller_player.c
+index 2382b86..0508535 100644
+--- a/src/battle_controller_player.c
++++ b/src/battle_controller_player.c
+@@ -2369,6 +2369,7 @@ static void PlayerHandleLoadMonSprite(void)
+ 
+ static void PlayerHandleSwitchInAnim(void)
+ {
++    ResetLowHpWarning(gActiveBattler, &gPlayerParty[gBattleBufferA[gActiveBattler][1]]);
+     ClearTemporarySpeciesSpriteData(gActiveBattler, gBattleBufferA[gActiveBattler][2]);
+     gBattlerPartyIndexes[gActiveBattler] = gBattleBufferA[gActiveBattler][1];
+     BattleLoadPlayerMonSpriteGfx(&gPlayerParty[gBattlerPartyIndexes[gActiveBattler]], gActiveBattler);
+diff --git a/src/battle_gfx_sfx_util.c b/src/battle_gfx_sfx_util.c
+index 1d2df1a..a0b471c 100644
+--- a/src/battle_gfx_sfx_util.c
++++ b/src/battle_gfx_sfx_util.c
+@@ -84,8 +84,41 @@ static const struct SpritePalette sSpritePalettes_HealthBoxHealthBar[2] =
+ };
+ 
+ // code
++// The Pokemon the low-HP alarm already sounded for in this battle, by
++// personality: coming back from the Bag or the party menu (which silences it)
++// does not sound it again. Forgotten once the Pokemon is out of the red.
++static u32 sLowHpWarned[PARTY_SIZE];
++
++static bool32 LowHpWarned(u32 personality)
++{
++    s32 i;
++
++    for (i = 0; i < PARTY_SIZE; i++)
++        if (sLowHpWarned[i] == personality)
++            return TRUE;
++    return FALSE;
++}
++
++static void SetLowHpWarned(u32 personality, bool32 warned)
++{
++    s32 i;
++    u32 from = warned ? 0 : personality;
++
++    if (warned && LowHpWarned(personality))
++        return;
++    for (i = 0; i < PARTY_SIZE; i++)
++    {
++        if (sLowHpWarned[i] == from)
++        {
++            sLowHpWarned[i] = warned ? personality : 0;
++            break;
++        }
++    }
++}
++
+ void AllocateBattleSpritesData(void)
+ {
++    memset(sLowHpWarned, 0, sizeof(sLowHpWarned));
+     gBattleSpritesDataPtr = AllocZeroed(sizeof(struct BattleSpriteData));
+     gBattleSpritesDataPtr->battlerData = AllocZeroed(sizeof(struct BattleSpriteInfo) * MAX_BATTLERS_COUNT);
+     gBattleSpritesDataPtr->healthBoxesData = AllocZeroed(sizeof(struct BattleHealthboxInfo) * MAX_BATTLERS_COUNT);
+@@ -1074,18 +1107,21 @@ void HandleLowHpMusicChange(struct Pokemon *mon, u8 battler)
+ {
+     u16 hp = GetMonData(mon, MON_DATA_HP);
+     u16 maxHP = GetMonData(mon, MON_DATA_MAX_HP);
++    u32 personality = GetMonData(mon, MON_DATA_PERSONALITY);
+ 
+     if (GetHPBarLevel(hp, maxHP) == HP_BAR_RED)
+     {
+         if (!gBattleSpritesDataPtr->battlerData[battler].lowHpSong)
+         {
+-            if (!gBattleSpritesDataPtr->battlerData[BATTLE_PARTNER(battler)].lowHpSong)
+-                PlaySE(SE_LOW_HEALTH);
++            if (!LowHpWarned(personality))
++                PlayLowHpBeep();
++            SetLowHpWarned(personality, TRUE);
+             gBattleSpritesDataPtr->battlerData[battler].lowHpSong = 1;
+         }
+     }
+     else
+     {
++        SetLowHpWarned(personality, FALSE);
+         gBattleSpritesDataPtr->battlerData[battler].lowHpSong = 0;
+         if (!IsDoubleBattle())
+         {
+@@ -1100,6 +1136,13 @@ void HandleLowHpMusicChange(struct Pokemon *mon, u8 battler)
+     }
+ }
+ 
++// A Pokemon sent out (again): the alarm sounds for it anew if it is in the red.
++void ResetLowHpWarning(u8 battler, struct Pokemon *mon)
++{
++    SetLowHpWarned(GetMonData(mon, MON_DATA_PERSONALITY), FALSE);
++    gBattleSpritesDataPtr->battlerData[battler].lowHpSong = 0;
++}
++
+ void BattleStopLowHpSound(void)
+ {
+     u8 playerBattler = GetBattlerAtPosition(B_POSITION_PLAYER_LEFT);
+diff --git a/src/sound.c b/src/sound.c
+index 41903e2..f81b109 100644
+--- a/src/sound.c
++++ b/src/sound.c
+@@ -60,8 +60,29 @@ void InitMapMusic(void)
+     ResetMapMusic();
+ }
+ 
++// The low-HP alarm: its song loops for as long as a Pokemon is in the red.
++// Sounded here a few times as a warning and then stopped. Counted on the
++// sequencer's own clock, not in game frames: fast-forward runs several game
++// frames for one of the sound's, and cut the alarm after its first turn.
++#define LOW_HP_BEEP_TICKS 106 // three turns of the song's 36-tick loop
++
++static bool8 sLowHpBeeping;
++
++void PlayLowHpBeep(void)
++{
++    PlaySE(SE_LOW_HEALTH);
++    sLowHpBeeping = TRUE;
++}
++
+ void MapMusicMain(void)
+ {
++    // Stops it only if it is still this song that plays.
++    if (sLowHpBeeping && gMPlayInfo_SE3.clock >= LOW_HP_BEEP_TICKS)
++    {
++        sLowHpBeeping = FALSE;
++        m4aSongNumStop(SE_LOW_HEALTH);
++    }
++
+     switch (sMapMusicState)
+     {
+     case 0:

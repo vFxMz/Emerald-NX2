@@ -1,0 +1,55 @@
+diff --git a/src/battle_anim.c b/src/battle_anim.c
+index 14f621c..dda13a7 100644
+--- a/src/battle_anim.c
++++ b/src/battle_anim.c
+@@ -228,7 +228,7 @@ const u8 *const *Port_BattleAnimPlaying(u16 *id)
+ }
+ #endif
+ 
+-void LaunchBattleAnimation(const u8 *const animsTable[], u16 tableId, bool8 isMoveAnim)
++void LaunchBattleAnimation(const u32 *animsTable, u16 tableId, bool8 isMoveAnim)
+ {
+     s32 i;
+ 
+diff --git a/src/m4a.c b/src/m4a.c
+index bd757ae..78e54d8 100644
+--- a/src/m4a.c
++++ b/src/m4a.c
+@@ -11,6 +11,11 @@ extern const u8 gCgb3Vol[];
+ void RunMixerFrame(void);
+ 
+ #if defined(PORT_BRIDGE)
++
++// The song and music player tables hold 4-byte addresses (struct Song,
++// struct MusicPlayer in gba/m4a_internal.h).
++#define MPLAY_INFO(mplay) ((struct MusicPlayerInfo *)PTR32((mplay)->info))
++#define SONG_HEADER(song) ((struct SongHeader *)PTR32((song)->header))
+ extern int Port_LoadSong(u16 songNum);
+ volatile u16 gPortDbgMPlayStartCount;
+ volatile u16 gPortDbgMPlayStartTracks;
+diff --git a/src/main_menu.c b/src/main_menu.c
+index f5d2773..55af4b4 100644
+--- a/src/main_menu.c
++++ b/src/main_menu.c
+@@ -40,6 +40,7 @@
+ #include "mystery_gift_menu.h"
+ #ifdef PORT_BRIDGE
+ #include "port_platform.h"
++static const u8 sText_SaveFileNotEmerald[] = _("This save file is not from\nPOKéMON EMERALD.\pIt was set aside, untouched,\nand a new game can be started.");
+ #ifdef PLATFORM_3DS
+ void CtrBottom_NamingAhead(bool8 battle);
+ void CtrBottom_PreField(bool8 on);
+diff --git a/src/pokemon_storage_system.c b/src/pokemon_storage_system.c
+index 09d420f..321b649 100644
+--- a/src/pokemon_storage_system.c
++++ b/src/pokemon_storage_system.c
+@@ -1783,6 +1783,9 @@ static void CreateMainMenu(u8 whichMenu, s16 *windowIdPtr)
+ 
+ static void CB2_ExitPokeStorage(void)
+ {
++#ifdef PLATFORM_3DS
++    sCtrBoxesActive = FALSE;
++#endif
+     sPreviousBoxOption = GetCurrentBoxOption();
+ #ifdef PLATFORM_3DS
+     if (sCtrRemotePc)

@@ -1,0 +1,128 @@
+diff --git a/src/pokemon_storage_system.c b/src/pokemon_storage_system.c
+index 94dac85..24435ec 100644
+--- a/src/pokemon_storage_system.c
++++ b/src/pokemon_storage_system.c
+@@ -584,6 +584,12 @@ EWRAM_DATA static bool8 sAutoActionOn = 0;
+ #ifdef PLATFORM_3DS
+ /* The special return path belongs only to a remote, opt-in PC launch. */
+ static bool8 sCtrRemotePc;
++/* What is up, for the port's own box screen (CtrStorage_GetView). */
++static EWRAM_DATA bool8 sCtrMenuOpen = FALSE;
++static EWRAM_DATA bool8 sCtrYesNoOpen = FALSE;
++static EWRAM_DATA bool8 sCtrMsgOpen = FALSE;
++static EWRAM_DATA bool8 sCtrChoosing = FALSE;
++#include "3ds_game_views.h"
+ #endif
+ 
+ // Main tasks
+@@ -1898,11 +1904,17 @@ static void FreeChooseBoxMenu(void)
+ 
+ static void CreateChooseBoxMenuSprites(u8 curBox)
+ {
++#ifdef PLATFORM_3DS
++    sCtrChoosing = TRUE;
++#endif
+     ChooseBoxMenu_CreateSprites(curBox);
+ }
+ 
+ static void DestroyChooseBoxMenuSprites(void)
+ {
++#ifdef PLATFORM_3DS
++    sCtrChoosing = FALSE;
++#endif
+     ChooseBoxMenu_DestroySprites();
+ }
+ 
+@@ -2110,6 +2122,9 @@ static void CB2_PokeStorage(void)
+ 
+ static void EnterPokeStorage(u8 boxOption)
+ {
++#ifdef PLATFORM_3DS
++    sCtrMenuOpen = sCtrYesNoOpen = sCtrMsgOpen = sCtrChoosing = FALSE;
++#endif
+ #ifdef PLATFORM_3DS
+     sCtrBoxesActive = TRUE;
+ #endif
+@@ -3792,6 +3807,15 @@ static void Task_OnCloseBoxPressed(u8 taskId)
+ 
+ static void Task_OnBPressed(u8 taskId)
+ {
++#ifdef PLATFORM_3DS
++    /* B asks what CLOSE BOX asks, and YES leaves: the game's own question
++     * here (go on using the BOX?) has the answers the other way round. */
++    if (!IsMonBeingMoved() && !IsMovingItem())
++    {
++        SetPokeStorageTask(Task_OnCloseBoxPressed);
++        return;
++    }
++#endif
+     switch (sStorage->state)
+     {
+     case 0:
+@@ -4409,6 +4433,9 @@ static void InitPokeStorageBg0(void)
+ 
+ static void PrintMessage(u8 id)
+ {
++#ifdef PLATFORM_3DS
++    sCtrMsgOpen = TRUE;
++#endif
+     u8 *txtPtr;
+ 
+     DynamicPlaceholderTextUtil_Reset();
+@@ -4451,12 +4478,18 @@ static void PrintMessage(u8 id)
+ 
+ static void ShowYesNoWindow(s8 cursorPos)
+ {
++#ifdef PLATFORM_3DS
++    sCtrYesNoOpen = TRUE;
++#endif
+     CreateYesNoMenu(&sYesNoWindowTemplate, 11, 14, 0);
+     Menu_MoveCursorNoWrapAround(cursorPos);
+ }
+ 
+ static void ClearBottomWindow(void)
+ {
++#ifdef PLATFORM_3DS
++    sCtrMsgOpen = FALSE;
++#endif
+     ClearStdWindowAndFrameToTransparent(WIN_MESSAGE, FALSE);
+     ScheduleBgCopyTilemapToVram(0);
+ }
+@@ -7493,10 +7526,16 @@ static s8 StorageYesNoInput(void)
+     {
+         entry = CtrMenu_Choose(entry, TRUE);
+         EraseYesNoWindow();
++        sCtrYesNoOpen = FALSE;
+         return entry;
+     }
+-    return Menu_ProcessInputNoWrapClearOnChoose();
++    entry = Menu_ProcessInputNoWrapClearOnChoose();
++    if (entry != MENU_NOTHING_CHOSEN)
++        sCtrYesNoOpen = FALSE;
++    return entry;
+ }
++
++#include "3ds_storage_view.inc"
+ #endif // PLATFORM_3DS
+ 
+ 
+@@ -8516,6 +8555,9 @@ static s8 GetMenuItemTextId(u8 menuIdx)
+ 
+ static void AddMenu(void)
+ {
++#ifdef PLATFORM_3DS
++    sCtrMenuOpen = TRUE;
++#endif
+     sStorage->menuWindow.width = sStorage->menuWidth + 2;
+     sStorage->menuWindow.height = 2 * sStorage->menuItemsCount;
+     sStorage->menuWindow.tilemapLeft = 29 - sStorage->menuWindow.width;
+@@ -8583,6 +8625,9 @@ static s16 HandleMenuInput(void)
+ 
+ static void RemoveMenu(void)
+ {
++#ifdef PLATFORM_3DS
++    sCtrMenuOpen = FALSE;
++#endif
+     ClearStdWindowAndFrameToTransparent(sStorage->menuWindowId, TRUE);
+     RemoveWindow(sStorage->menuWindowId);
+ }

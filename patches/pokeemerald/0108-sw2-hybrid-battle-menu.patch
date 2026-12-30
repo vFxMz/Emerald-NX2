@@ -1,0 +1,101 @@
+Emerald NX2 change to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: BATTLE MENU SW2 OPTIMIZED, the GBA action and move menus in the wide text box
+Applies after 0107-bag-window-everywhere.patch; apply with tools/bootstrap.py.
+
+diff --git a/src/battle_controller_player.c b/src/battle_controller_player.c
+--- a/src/battle_controller_player.c
++++ b/src/battle_controller_player.c
+@@ -41,6 +41,30 @@
+ // 3ds_bottom_ui.c: the battle scene held, dimmed, on the top screen from the
+ // fade into a menu the bottom screen runs (the party menu, the bag).
+ void CtrBattleMenu_HoldScene(void);
++// SW2 OPTIMIZED: the GBA's action menu drawn in the wide text box
++// (3ds_bottom_battlemenu.inc, video/boxtext.inc).
++bool8 CtrBattleMenu_Hybrid(void);
++void CtrBattleMenu_ActionMenuUp(u8 kind);  // 0 none, 1 action menu, 2 move menu
++// SW2 OPTIMIZED draws the menus itself: where the cursor is, and each move's type.
++// The battler whose menu is up: gActiveBattler moves on while it is drawn.
++static u8 sSw2Battler;
++static void Sw2MenuUp(u8 kind)
++{
++    sSw2Battler = gActiveBattler;
++    CtrBattleMenu_ActionMenuUp(kind);
++}
++int CtrBattleMenu_Cursor(int kind)
++{
++    return kind == 2 ? gMoveSelectionCursor[sSw2Battler] : gActionSelectionCursor[sSw2Battler];
++}
++int CtrBattleMenu_MoveType(int slot)
++{
++    struct ChooseMoveStruct *info = (struct ChooseMoveStruct *)(&gBattleBufferA[sSw2Battler][4]);
++
++    if (info->moves[slot] == MOVE_NONE)
++        return -1;
++    return gBattleMoves[info->moves[slot]].type;
++}
+ #endif
+ 
+ static void PlayerHandleGetMonData(void);
+@@ -207,6 +211,9 @@ void SetControllerToPlayer(void)
+ static void PlayerBufferExecCompleted(void)
+ {
+     gBattlerControllerFuncs[gActiveBattler] = PlayerBufferRunCommand;
++#ifdef PLATFORM_3DS
++    CtrBattleMenu_ActionMenuUp(0);
++#endif
+     if (gBattleTypeFlags & BATTLE_TYPE_LINK)
+     {
+         u8 playerId = GetMultiplayerId();
+@@ -2728,7 +2735,7 @@ static void HandleChooseActionAfterDma3(void)
+         gBattle_BG0_Y = DISPLAY_HEIGHT;
+ #ifdef PLATFORM_3DS
+         // The menu is on the bottom screen: the top keeps the message box.
+-        if (CtrBattleMenu_Active())
++        if (CtrBattleMenu_Active() || CtrBattleMenu_Hybrid())
+             gBattle_BG0_Y = 0;
+ #endif
+         gBattlerControllerFuncs[gActiveBattler] = HandleInputChooseAction;
+@@ -2752,6 +2759,19 @@ static void PlayerHandleChooseAction(void)
+         CtrBattleMenu_ShowPrompt();
+         return;
+     }
++    // SW2 OPTIMIZED: the GBA's menu, put in the wide message box by the video:
++    // the prompt in the message window, the menu window made as ever.
++    if (CtrBattleMenu_Hybrid())
++    {
++        BattlePutTextOnWindow(gText_BattleMenu, B_WIN_ACTION_MENU);
++        for (i = 0; i < 4; i++)
++            ActionSelectionDestroyCursorAt(i);
++        ActionSelectionCreateCursorAt(gActionSelectionCursor[gActiveBattler], 0);
++        BattleStringExpandPlaceholdersToDisplayedString(gText_WhatWillPkmnDo);
++        CtrBattleMenu_ShowPrompt();
++        Sw2MenuUp(1);
++        return;
++    }
+ #endif
+     BattlePutTextOnWindow(gText_BattleMenu, B_WIN_ACTION_MENU);
+ 
+@@ -2786,7 +2806,7 @@ static void HandleChooseMoveAfterDma3(void)
+         gBattle_BG0_X = 0;
+         gBattle_BG0_Y = DISPLAY_HEIGHT * 2;
+ #ifdef PLATFORM_3DS
+-        if (CtrBattleMenu_Active())
++        if (CtrBattleMenu_Active() || CtrBattleMenu_Hybrid())
+             gBattle_BG0_Y = 0;
+ #endif
+         gBattlerControllerFuncs[gActiveBattler] = HandleInputChooseMove;
+@@ -2831,6 +2851,15 @@ static void PlayerHandleChooseMove(void)
+     else
+     {
+         InitMoveSelectionsVarsAndStrings();
++#ifdef PLATFORM_3DS
++        // SW2 OPTIMIZED: the GBA's move menu, put in the wide box by the video
++        // over an empty message window.
++        if (CtrBattleMenu_Hybrid())
++        {
++            BattlePutTextOnWindow(gText_EmptyString3, B_WIN_MSG);
++            Sw2MenuUp(2);
++        }
++#endif
+         gBattlerControllerFuncs[gActiveBattler] = HandleChooseMoveAfterDma3;
+     }
+ }

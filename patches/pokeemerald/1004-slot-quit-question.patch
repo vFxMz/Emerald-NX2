@@ -1,0 +1,24 @@
+diff --git a/src/slot_machine.c b/src/slot_machine.c
+index dc12a85..65c5a90 100644
+--- a/src/slot_machine.c
++++ b/src/slot_machine.c
+@@ -1659,10 +1659,18 @@ static bool8 SlotTask_NoMatches(struct Task *task)
+ }
+ 
+ // SLOTTASK_ASK_QUIT
++#if defined(PORT_BRIDGE) && GAME_LANGUAGE == LANGUAGE_ITALIAN
++// The GBA's "quit the game?" reads as leaving the whole game.
++static const u8 sText_QuitSlots[] = _("Vuoi smettere di giocare\nalle slot?");
++#define QUIT_SLOTS_TEXT sText_QuitSlots
++#else
++#define QUIT_SLOTS_TEXT gText_QuitTheGame
++#endif
++
+ static bool8 SlotTask_AskQuit(struct Task *task)
+ {
+     DrawDialogueFrame(0, FALSE);
+-    AddTextPrinterParameterized(0, FONT_NORMAL, gText_QuitTheGame, 0, 1, 0, 0);
++    AddTextPrinterParameterized(0, FONT_NORMAL, QUIT_SLOTS_TEXT, 0, 1, 0, 0);
+     CopyWindowToVram(0, COPYWIN_FULL);
+     CreateYesNoMenuParameterized(0x15, 7, 0x214, 0x180, 0xE, 0xF);
+     sSlotMachine->state = SLOTTASK_HANDLE_QUIT_INPUT;

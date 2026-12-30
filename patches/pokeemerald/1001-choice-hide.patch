@@ -1,0 +1,41 @@
+diff --git a/src/list_menu.c b/src/list_menu.c
+index d541535..dc3d3fc 100644
+--- a/src/list_menu.c
++++ b/src/list_menu.c
+@@ -1562,4 +1562,12 @@ s16 CtrListMenu_Scroll(u8 listTaskId, s16 rows)
+ 
+ #ifdef PLATFORM_3DS
+ #include "3ds_list_view.inc"
++
++// The window of the list the bottom screen offers, WINDOW_NONE for none.
++u8 CtrFieldList_Window(void)
++{
++    if (gMain.vblankCounter1 - sCtrListPolled > 2 || !CtrList_IsList(sCtrListTask))
++        return WINDOW_NONE;
++    return LIST_MENU(sCtrListTask)->template.windowId;
++}
+ #endif
+diff --git a/src/menu.c b/src/menu.c
+index af18b04..0a4edf6 100644
+--- a/src/menu.c
++++ b/src/menu.c
+@@ -2354,6 +2354,19 @@ void BufferSaveMenuText(u8 textId, u8 *dest, u8 color)
+ #ifdef PLATFORM_3DS
+ #include "3ds_menu_view.inc"
+ 
++// A choice shown in the bottom screen's small box over the field: its window
++// stays off the game's picture, whatever puts it back after the menu is set up
++// (the mart's BUY/SELL prints and then puts its window on the tilemap).
++void CtrMenu_HideWindow(u8 windowId)
++{
++    CtrMenu_TakeOffTop(windowId);
++}
++
++void CtrMenu_HideOnTop(void)
++{
++    CtrMenu_TakeOffTop(sMenu.windowId);
++}
++
+ // The 3DS bottom screen offers YES/NO buttons while a yes/no box is open.
+ bool8 CtrMenu_YesNoOpen(void)
+ {
