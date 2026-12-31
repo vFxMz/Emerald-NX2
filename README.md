@@ -9,6 +9,10 @@
   A native port with an optional Voxel 3D Overworld, up to 4K in Docked mode, 1080p Handheld, New UI & QoL for Switch 2.
 </p>
 
+> [!WARNING]
+> **Known issue (0.6.1-NX2-r1): do not start a New Game.**
+> The gender selection and name entry screens do not appear, so the game seems to freeze. Loading an existing save is not affected. A hotfix is coming soon. Very sorry for the incovenience
+
 <p align="center">
   <a href="#features">Features</a> &nbsp; · &nbsp;
   <a href="#getting-started">Getting started</a> &nbsp; · &nbsp;
