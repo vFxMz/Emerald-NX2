@@ -40,6 +40,10 @@ static void SellAnswer(bool8 yes)
         PlaySE(SE_SELECT);
 }
 
+#ifdef PLATFORM_SWITCH
+static uint16_t NameShoulders(uint16_t held);   /* 3ds_bottom_naming.inc */
+#endif
+
 uint16_t CtrBottom_FilterKeys(uint16_t held)
 {
 #ifdef PLATFORM_SWITCH
@@ -49,6 +53,7 @@ uint16_t CtrBottom_FilterKeys(uint16_t held)
         return 0;
     if ((held & CTR_SOFT_RESET_KEYS) == CTR_SOFT_RESET_KEYS && !gSoftResetDisabled && RestartAsks())
         return 0;
+    held = NameShoulders(held);
 #endif
 #ifdef PLATFORM_SWITCH
     /* The mart's YES and NO stand side by side (3ds_bottom_shop.inc) and the

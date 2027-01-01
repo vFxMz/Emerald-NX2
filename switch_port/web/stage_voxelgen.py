@@ -9,7 +9,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tools" / "port_common"))
 import build_release as br  # noqa: E402
 
-port = ROOT / "build" / "upstream" / "3ds_port"
+port = Path(sys.argv[2]) if len(sys.argv) > 2 else ROOT / "build" / "upstream" / "3ds_port"
 out = Path(sys.argv[1])
 if out.exists():
     shutil.rmtree(out)

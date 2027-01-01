@@ -185,9 +185,24 @@ static void DrawNameEntry(const ViewState *s, bool8 hit)
 static void DrawNameTabs(const ViewState *s, bool8 live, bool8 hit)
 {
     const struct CtrNamingView *v = &s->nm;
-    int gap = 4, w = (304 - (NAME_TABS - 1) * gap) / NAME_TABS, x0 = 8 + (304 - (NAME_TABS * w + (NAME_TABS - 1) * gap)) / 2;
+#ifdef PLATFORM_SWITCH
+    int side = 22;   /* room for the L and R that turn the page (NameShoulders) */
+#else
+    int side = 0;
+#endif
+    int gap = 4, row = 304 - 2 * side, w = (row - (NAME_TABS - 1) * gap) / NAME_TABS;
+    int x0 = 8 + side + (row - (NAME_TABS * w + (NAME_TABS - 1) * gap)) / 2;
     bool8 onPageButton = live && v->cursorX == v->cols && v->cursorY == 0;
 
+#ifdef PLATFORM_SWITCH
+    for (int k = 0; k < 2; ++k)
+    {
+        int bx = k ? 8 + 304 - 18 : 8;
+
+        FillRect(bx, NAME_TABS_Y + 1, 18, NAME_TABS_H - 2, PackRgb(16, 56, 44));
+        TextIn(Ascii(k ? "R" : "L"), bx, NAME_TABS_Y, 18, NAME_TABS_H, &sSmall, 'c', STYLE_WHITE, 0);
+    }
+#endif
     for (int i = 0; i < NAME_TABS; ++i)
     {
         int x = x0 + i * (w + gap), oy;
@@ -344,6 +359,32 @@ static void DrawGameNaming(const ViewState *s)
     DrawNameKeys(s, live, hit);
     DrawNameButtons(s, live, hit);
 }
+
+#ifdef PLATFORM_SWITCH
+/*
+ * L and R on the keyboard: the tab to the left or to the right, round. The game
+ * never sees them here (with the L=A option L would also type).
+ */
+static uint16_t NameShoulders(uint16_t held)
+{
+    static uint64_t sAt = ~0ull;
+    static struct CtrNamingView view;
+    const CtrInput *in = CtrInput_Get();
+    uint64_t frame = CtrPlatform_FrameCount();
+
+    if (!CtrNaming_IsOpen())
+        return held;
+    if ((in->physicalDown & (CTR_KEY_L | CTR_KEY_R)) && frame != sAt
+     && CtrNaming_GetView(&view) && view.state == CTR_NAMING_VIEW_KEYS)
+    {
+        int step = in->physicalDown & CTR_KEY_R ? 1 : NAME_TABS - 1;
+
+        sAt = frame;
+        CtrNaming_NativeTap(CTR_NAMING_TAP_PAGE, sNameTabPages[(NameTabOfPage(view.page) + step) % NAME_TABS], 0);
+    }
+    return held & ~(L_BUTTON | R_BUTTON);
+}
+#endif
 
 /* A tap on a zone, as the event it is for the game. */
 static void NamingTap(u8 id)

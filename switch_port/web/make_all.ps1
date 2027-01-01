@@ -6,7 +6,7 @@ $ErrorActionPreference = 'Stop'
 $R = (Resolve-Path "$PSScriptRoot\..\..").Path
 $S = "$R\switch_port"; $W = "$S\web-work"; $H = "$S\web"
 $py = "$env:LOCALAPPDATA\Programs\Python\Python313\python.exe"
-$version = '0.6.1-NX2-r1'
+$version = '0.6.1-NX2-r1-hotfix'
 function Say($m) { "{0:HH:mm} {1}" -f (Get-Date), $m }
 
 function Invoke-Recipe($code, $rom) {

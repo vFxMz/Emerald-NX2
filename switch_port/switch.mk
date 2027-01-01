@@ -71,7 +71,7 @@ TARGET := emerald3ds
 GAME_NRO := emerald-game.nro
 APP_TITLE := Emerald NX2
 APP_AUTHOR := vFxMz / Zallax / Eonlynx
-APP_VERSION := 0.6.1-NX2-r1
+APP_VERSION := 0.6.1-NX2-r1-hotfix
 ROOT := ..
 SCRIPTS := ../tools/port_common
 EXESUFFIX :=
@@ -220,7 +220,7 @@ $(TARGET).elf: $(LINK_OBJS) build/emerald_switch_release.ld build/switch_release
 build/$(TARGET).map: $(TARGET).elf ;
 
 $(TARGET).nacp: Makefile $(SWITCH_PORT)/switch.mk
-	$(DEVKITPRO)/tools/bin/nacptool --create "$(APP_TITLE)" "$(APP_AUTHOR)" "$(APP_VERSION)" $@
+	$(DEVKITPRO)/tools/bin/nacptool --create "$(APP_TITLE)" "$(APP_AUTHOR)" "$(subst -hotfix,-hf,$(APP_VERSION))" $@
 
 $(GAME_NRO): $(TARGET).elf $(TARGET).nacp $(SWITCH_PORT)/icon.jpg
 	$(DEVKITPRO)/tools/bin/elf2nro $< $@ --icon=$(SWITCH_PORT)/icon.jpg --nacp=$(TARGET).nacp

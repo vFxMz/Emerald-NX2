@@ -19,12 +19,12 @@ param(
   [Parameter(Mandatory)][string]$Version,
   [string]$DistFolder,  # holds switch\emerald-nx2\*.nro (not needed with -NoPack)
   [string]$GbaElf = 'C:\dev\gba\pokeemerald\pokeemerald.elf',  # English only
-  [switch]$NoPack       # recipe only: run build_switch_payload.py yourself
-
+  [switch]$NoPack,      # recipe only: run build_switch_payload.py yourself
+  [string]$Upstream     # a saved copy of build\upstream (default: build\upstream itself)
 )
 $ErrorActionPreference = 'Stop'
 $R = (Resolve-Path "$PSScriptRoot\..\..").Path
-$U = "$R\build\upstream"; $W = "$R\switch_port\web-work"; $H = "$R\switch_port\web"
+$U = if ($Upstream) { (Resolve-Path $Upstream).Path } else { "$R\build\upstream" }; $W = "$R\switch_port\web-work"; $H = "$R\switch_port\web"
 $py = "$env:LOCALAPPDATA\Programs\Python\Python313\python.exe"
 New-Item -ItemType Directory -Force $W, "$R\switch_port\web-dist" | Out-Null
 # gen_recipe takes the ROM as one argument: the 8.3 name avoids quoting trouble with spaces.
@@ -50,7 +50,7 @@ else {
 if ($LASTEXITCODE) { throw 'gen_recipe failed' }
 & $py "$H\precompile_py313.py" --recipe $recipe --rom $romShort --port "$U\3ds_port" --report "$W\precompile-$Code.json"
 if ($LASTEXITCODE) { throw 'voxel precompile failed' }
-& $py "$H\stage_voxelgen.py" "$W\voxelgen"
+& $py "$H\stage_voxelgen.py" "$W\voxelgen" "$U\3ds_port"
 if ($NoPack) { return }
 $D = Join-Path $R "$DistFolder\switch\emerald-nx2"
 & $py "$H\build_switch_payload.py" --lang "$Code|$recipe|$D\emerald-game.nro" --loader-nro "$D\emerald-nx2.nro" `

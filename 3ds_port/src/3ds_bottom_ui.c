@@ -1464,7 +1464,9 @@ void CtrBottom_Frame(void)
     /* The market is drawn here from the moment it is open, its view ready or
      * not: else its GBA picture showed whole for the frames before it. */
     CtrVideo_SetBottomNative(sState.native != NATIVE_NONE || (!sClassicMenus && CtrShop_IsOpen()));
-    sState.popup = CtrVideo_SingleScreen() && !gMain.inBattle && gMain.callback2 == CB2_Overworld
+    /* Before the field too: the professor's questions (boy or girl, the name's yes/no). */
+    sState.popup = CtrVideo_SingleScreen() && !gMain.inBattle
+                && (gMain.callback2 == CB2_Overworld || (!sInGame && !CtrMainMenu_CardUp()))
                 && (sState.fm.count || sState.fl.count);
     if (sState.popup)
     {
@@ -1661,8 +1663,14 @@ static bool PanelShownCore(void)
 {
     bool battleTurn, session;
 
-    if (!CtrVideo_SingleScreen() || !sInGame)
+    if (!CtrVideo_SingleScreen())
         return false;
+    /* A new game, before the field: the professor's choices, the naming
+     * keyboard and the main menu's OPTIONS exist only in this window. The main
+     * menu itself is on the top picture. Nothing else opens it here: the
+     * naming session stays active through the rest of the speech. */
+    if (!sInGame)
+        return sMenuOptions || CtrNaming_IsOpen() || sState.popup;
     /* Out of the boxes (WatchBoxExit): only the field's own menu box. */
     if (sBoxLeaving && !sState.popup)
         return false;

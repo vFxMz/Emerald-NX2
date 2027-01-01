@@ -16,7 +16,7 @@ DATA        :=
 INCLUDES    := source
 APP_TITLE   := Emerald NX2
 APP_AUTHOR  := vFxMz / Zallax / Eonlynx
-APP_VERSION := 0.6.1-NX2-r1
+APP_VERSION := 0.6.1-NX2-r1-hf
 
 ARCH    := $(SWITCH2_CPU) -mtp=soft -fPIE
 CFLAGS  := -g -Wall -O2 -ffunction-sections $(ARCH) $(DEFINES)

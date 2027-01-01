@@ -2399,7 +2399,7 @@ static const struct { char c; uint8_t rows[7]; } sMarkGlyphs[] = {
 
 static void DrawPrereleaseMark(int w, int h, float x, float y, float vw, float vh, float px)
 {
-    static const char text[] = "Emerald NX2 - 0.6.1-NX2-r1 - Switch 2 Pre-Release";
+    static const char text[] = "Emerald NX2 - 0.6.1-NX2-r1-hotfix - Switch 2 Pre-Release";
     const int count = (int)sizeof(text) - 1;
     const int savedW = sQuadW, savedH = sQuadH;
     const float s = px * 0.4f;
